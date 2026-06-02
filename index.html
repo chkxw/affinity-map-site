@@ -1,0 +1,923 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Envoix · Affinity Map</title>
+<style>
+:root {
+  /* Tweak this single number to resize the whole sticky-note wall
+     without touching the modal panel (which is intentionally NOT scaled). */
+  --board-scale: 0.55;
+
+  --size-green:  400px;
+  --size-pink:   330px;
+  --size-blue:   270px;
+  --size-yellow: 230px;
+
+  --gap-note:  14px;
+  --gap-col:   28px;
+  --gap-topic: 60px;
+  --gap-theme: 88px;
+
+  --board-bg: #FAF8EE;
+  --text: #2B2B2B;
+  --muted: #6A6A6A;
+}
+
+* { box-sizing: border-box; }
+html, body { margin: 0; padding: 0; background: var(--board-bg);
+              font-family: "Noto Sans CJK SC", "PingFang SC", "Microsoft YaHei",
+                           "Helvetica Neue", Arial, sans-serif;
+              color: var(--text); }
+
+header { padding: 48px 56px 16px; text-align: center; }
+header h1 { margin: 0 0 10px; font-size: 40px; font-weight: 800; letter-spacing: 0.02em; }
+header .meta { font-size: 18px; color: var(--muted); }
+header .hint { font-size: 14px; color: var(--muted); margin-top: 8px; font-style: italic; }
+
+.board {
+  padding: 48px 64px 120px;
+  display: flex;
+  flex-direction: column;
+  gap: var(--gap-theme);
+
+  /* Scale the sticky-note wall without affecting the modal.
+     `zoom` affects layout (unlike `transform: scale`), so the page
+     reflows to the smaller size correctly. */
+  zoom: var(--board-scale);
+}
+
+.theme {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 36px;
+}
+
+.theme-body {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: var(--gap-topic);
+  align-items: flex-start;
+}
+
+.topic-group {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 22px;
+}
+
+.column-row {
+  display: flex;
+  gap: var(--gap-col);
+  align-items: flex-start;
+  justify-content: center;
+}
+
+.column {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--gap-note);
+}
+
+.sticky {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+  line-height: 1.3;
+  word-break: break-word;
+  hyphens: auto;
+  position: relative;
+  transition: transform 200ms ease, filter 200ms ease;
+}
+
+.sticky:hover { filter: brightness(1.04); z-index: 5; }
+
+.sticky svg.bg {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  z-index: 0;
+  pointer-events: none;
+}
+.sticky .text, .sticky .tally { position: relative; z-index: 1; }
+
+.sticky .tally {
+  position: absolute;
+  font-weight: 800;
+  color: rgba(0,0,0,0.7);
+  background: rgba(255,255,255,0.78);
+  border-radius: 14px;
+  z-index: 2;
+}
+
+.sticky.yellow {
+  width: var(--size-yellow); height: var(--size-yellow); padding: 36px 32px;
+}
+.sticky.yellow .text  { font-size: 18px; }
+.sticky.yellow .tally { font-size: 15px; bottom: 32px; right: 36px; padding: 2px 9px;
+                        cursor: pointer; transition: transform 120ms ease, background 120ms ease; }
+.sticky.yellow .tally:hover { transform: scale(1.18); background: rgba(255,255,255,1); }
+
+.sticky.blue {
+  width: var(--size-blue); height: var(--size-blue); padding: 42px 36px;
+}
+.sticky.blue .text   { font-size: 21px; font-weight: 600; }
+.sticky.blue .tally  { font-size: 18px; bottom: 38px; right: 42px; padding: 3px 10px; }
+
+.sticky.pink {
+  width: var(--size-pink); height: var(--size-pink); padding: 52px 44px;
+}
+.sticky.pink .text   { font-size: 26px; font-weight: 700; }
+.sticky.pink .tally  { font-size: 22px; bottom: 48px; right: 54px; padding: 4px 13px; }
+
+.sticky.green {
+  width: var(--size-green); height: var(--size-green); padding: 62px 52px;
+}
+.sticky.green .text  {
+  font-size: 34px; font-weight: 800;
+  text-transform: uppercase; letter-spacing: 0.04em;
+}
+.sticky.green .tally { font-size: 26px; bottom: 58px; right: 62px; padding: 5px 16px; }
+
+/* ---- Modal for showing verbatim quotes ---- */
+.modal {
+  position: fixed; inset: 0;
+  background: rgba(20, 18, 14, 0.55);
+  display: none;
+  align-items: center;
+  justify-content: center;
+  z-index: 100;
+  padding: 24px;
+}
+.modal.open { display: flex; }
+.modal-content {
+  background: #FFFEF7;
+  padding: 36px 44px 44px;
+  border-radius: 14px;
+  max-width: 780px;
+  width: 100%;
+  max-height: 86vh;
+  overflow-y: auto;
+  box-shadow: 0 18px 60px rgba(0, 0, 0, 0.35);
+  position: relative;
+}
+.modal-close {
+  position: absolute; top: 14px; right: 18px;
+  background: none; border: none;
+  font-size: 28px; line-height: 1; color: #888;
+  cursor: pointer; padding: 4px 10px;
+  border-radius: 8px;
+}
+.modal-close:hover { background: rgba(0,0,0,0.06); color: #333; }
+
+.modal-headline {
+  font-size: 13px; color: #888; letter-spacing: 0.08em;
+  text-transform: uppercase; font-weight: 700; margin-bottom: 6px;
+}
+.modal-title {
+  margin: 0 0 22px 0;
+  font-size: 22px; font-weight: 700;
+  color: #222; line-height: 1.35;
+}
+.modal-meta {
+  font-size: 13px; color: var(--muted); margin-bottom: 18px;
+}
+
+.quote-list { display: flex; flex-direction: column; gap: 14px; }
+.quote-item {
+  padding: 14px 18px;
+  background: #FFFBE8;
+  border-left: 5px solid #FFD45A;
+  border-radius: 6px;
+}
+.quote-item .src {
+  font-weight: 800;
+  font-size: 12px;
+  color: #8a6f1c;
+  letter-spacing: 0.06em;
+  margin-bottom: 6px;
+}
+.quote-item .quote {
+  font-size: 15px;
+  line-height: 1.55;
+  color: #2B2B2B;
+  font-style: italic;
+}
+
+@media print {
+  html, body { background: white; }
+  .board { padding: 16px; }
+  .theme { break-inside: avoid; page-break-inside: avoid; }
+  .sticky { transition: none; }
+  .modal { display: none !important; }
+}
+</style>
+</head>
+<body>
+<header>
+<h1>Envoix — Affinity Map</h1>
+<div class="meta">17 interviewees   ·   50 yellow notes (all ≥ 2 supporters)   ·   161 total tally   ·   5 themes / 32 topics / 37 columns</div>
+<div class="hint">Click the number on any yellow note to see the verbatim interview quotes that support it.</div>
+</header>
+<div class="board">
+<section class="theme">
+<div class="sticky green">
+<span class="text">Pain Points</span>
+<span class="tally">42</span>
+</div>
+<div class="theme-body">
+<div class="topic-group">
+<div class="sticky pink">
+<span class="text">Storage limits &amp; throttling</span>
+<span class="tally">6</span>
+</div>
+<div class="column-row">
+<div class="column">
+<div class="sticky blue">
+<span class="text">Free-tier caps force workarounds</span>
+<span class="tally">6</span>
+</div>
+<div class="sticky yellow" data-quotes="[{&quot;src&quot;: &quot;P1&quot;, &quot;text&quot;: &quot;google drive storage limit bane of my existence man and also google is evil&quot;}, {&quot;src&quot;: &quot;P2&quot;, &quot;text&quot;: &quot;I have a google subscription so I just stuff everything into Google Drive&quot;}, {&quot;src&quot;: &quot;P4&quot;, &quot;text&quot;: &quot;I&#x27;ve already used 3 Google accounts worth of the free 15 gb storage and got really annoyed having to keep making new emails&quot;}]"><span class="text">Google Drive 15 GB free tier forces account-juggling / paid sub</span><span class="tally" title="Click to see verbatim quotes">3</span></div>
+<div class="sticky yellow" data-quotes="[{&quot;src&quot;: &quot;I9&quot;, &quot;text&quot;: &quot;还有就是这个网盘限速。那我知道我受这些问题的困扰但仍然在使用它们这就算已经接受了吧&quot;}, {&quot;src&quot;: &quot;I12&quot;, &quot;text&quot;: &quot;Cloud storage still requires a paid membership for full speed&quot;}, {&quot;src&quot;: &quot;P2&quot;, &quot;text&quot;: &quot;Google Drive can sometimes take a while if it&#x27;s a larger file or large batch of small files&quot;}]"><span class="text">Cloud / netdisk requires paid tier for full speed</span><span class="tally" title="Click to see verbatim quotes">3</span></div>
+</div>
+</div>
+</div>
+<div class="topic-group">
+<div class="sticky pink">
+<span class="text">Transfer interruption &amp; failure</span>
+<span class="tally">11</span>
+</div>
+<div class="column-row">
+<div class="column">
+<div class="sticky blue">
+<span class="text">Mid-transfer breakage</span>
+<span class="tally">9</span>
+</div>
+<div class="sticky yellow" data-quotes="[{&quot;src&quot;: &quot;I3&quot;, &quot;text&quot;: &quot;When files are around 100 MB, if I close the laptop lid mid-transfer, the transfer gets interrupted&quot;}, {&quot;src&quot;: &quot;I8&quot;, &quot;text&quot;: &quot;由于那个文件太大了，还是网络波动还是这个服务器断线的原因，然后我SCP的一个特别大的之后失败&quot;}, {&quot;src&quot;: &quot;I11&quot;, &quot;text&quot;: &quot;rsync就直接传，没压缩，断了几次，重新传&quot;}, {&quot;src&quot;: &quot;I4&quot;, &quot;text&quot;: &quot;For TB- or large GB-level files, even minor network fluctuations cause failures. Large files are typically compressed and split into chunks; if a packet drops mid-transfer, the chunks don&#x27;t reassemble correctly&quot;}, {&quot;src&quot;: &quot;P1&quot;, &quot;text&quot;: &quot;i think mostly failure only happens when i have spotty wifi&quot;}, {&quot;src&quot;: &quot;I15&quot;, &quot;text&quot;: &quot;Yes — a cloud storage failure (no further details)&quot;}]"><span class="text">Network / sleep / disconnect interrupts mid-transfer</span><span class="tally" title="Click to see verbatim quotes">6</span></div>
+<div class="sticky yellow" data-quotes="[{&quot;src&quot;: &quot;I3&quot;, &quot;text&quot;: &quot;After waking the laptop, I had to manually click &#x27;Resend&#x27; — it doesn&#x27;t resume automatically&quot;}, {&quot;src&quot;: &quot;I8&quot;, &quot;text&quot;: &quot;最麻烦的一步就是SCP到一半发现断了，然后又发现要重头传&quot;}, {&quot;src&quot;: &quot;I11&quot;, &quot;text&quot;: &quot;断了几次，重新传 ... rsync可能需要多次重传，我已经接受了&quot;}]"><span class="text">No auto-resume — user must manually restart from scratch</span><span class="tally" title="Click to see verbatim quotes">3</span></div>
+</div>
+<div class="column">
+<div class="sticky blue">
+<span class="text">Device / app failure modes</span>
+<span class="tally">2</span>
+</div>
+<div class="sticky yellow" data-quotes="[{&quot;src&quot;: &quot;P2&quot;, &quot;text&quot;: &quot;The roughest fail was when I was mass uploading psd files from my iPad into Google Drive directly through my drawing app, then the entire thing froze because my iPad got overloaded&quot;}, {&quot;src&quot;: &quot;I5&quot;, &quot;text&quot;: &quot;I was moving a large batch of photos between two phones using AirDrop. Too many files — it failed partway through&quot;}]"><span class="text">Bulk upload overloads device or hits app&#x27;s hidden limits</span><span class="tally" title="Click to see verbatim quotes">2</span></div>
+</div>
+</div>
+</div>
+<div class="topic-group">
+<div class="sticky pink">
+<span class="text">Save-location friction</span>
+<span class="tally">4</span>
+</div>
+<div class="column-row">
+<div class="column">
+<div class="sticky blue">
+<span class="text">WeChat file management</span>
+<span class="tally">4</span>
+</div>
+<div class="sticky yellow" data-quotes="[{&quot;src&quot;: &quot;I9&quot;, &quot;text&quot;: &quot;微信的一个问题，它的文件是会自动的存在一些很莫名其妙的地方&quot;}, {&quot;src&quot;: &quot;I10&quot;, &quot;text&quot;: &quot;然后传过去了以后，它会被存在一个奇怪的地方&quot;}]"><span class="text">WeChat saves files to an obscure default location</span><span class="tally" title="Click to see verbatim quotes">2</span></div>
+<div class="sticky yellow" data-quotes="[{&quot;src&quot;: &quot;I9&quot;, &quot;text&quot;: &quot;你需要去把它另存为到比如说你更习惯使用的桌面上 ... 微信那个必须要点一下另存为，否则它在奇怪的地方&quot;}, {&quot;src&quot;: &quot;I10&quot;, &quot;text&quot;: &quot;然后你还得再另存为一下基本上才能找到&quot;}]"><span class="text">Must &#x27;Save As&#x27; every WeChat download to the actual target</span><span class="tally" title="Click to see verbatim quotes">2</span></div>
+</div>
+</div>
+</div>
+<div class="topic-group">
+<div class="sticky pink">
+<span class="text">Cross-system friction</span>
+<span class="tally">7</span>
+</div>
+<div class="column-row">
+<div class="column">
+<div class="sticky blue">
+<span class="text">Cross-OS / cross-eco transfer</span>
+<span class="tally">7</span>
+</div>
+<div class="sticky yellow" data-quotes="[{&quot;src&quot;: &quot;I8&quot;, &quot;text&quot;: &quot;我就不得不使用文件传输助手，然后先在这两台设备上登陆微信，然后从文件传输助手那传到电脑上，然后我再下载下来，然后再传到我的文件夹电脑本地文件夹&quot;}, {&quot;src&quot;: &quot;I13&quot;, &quot;text&quot;: &quot;Cross-platform transfer is very painful. LAN-based web transfer tools are also frustrating — the URL is hard to remember&quot;}, {&quot;src&quot;: &quot;I14&quot;, &quot;text&quot;: &quot;Windows-to-Android specifically: Windows needs a phone assistant app to access phone storage&quot;}]"><span class="text">Cross-platform transfer needs multi-step detour through chat app</span><span class="tally" title="Click to see verbatim quotes">3</span></div>
+<div class="sticky yellow" data-quotes="[{&quot;src&quot;: &quot;P2&quot;, &quot;text&quot;: &quot;The harddrive can&#x27;t easily go between Apple and windows if I ever needed them off the drive again. It&#x27;s also not very phone compatible&quot;}, {&quot;src&quot;: &quot;I14&quot;, &quot;text&quot;: &quot;Having to install a phone assistant app on Windows just to access phone storage is really annoying&quot;}, {&quot;src&quot;: &quot;I8&quot;, &quot;text&quot;: &quot;Kindle 主要是它那个系统是一个封闭的环境，所以就是你把它插到电脑上，它也估计十元不出来什么&quot;}, {&quot;src&quot;: &quot;I10&quot;, &quot;text&quot;: &quot;我没有好好利用苹果的生态系统吧 ... AirDrop 比较少。对，我比较多用微信&quot;}]"><span class="text">Vendor-locked tools (AirDrop, HDD, phone-assistant) refuse cross-platform</span><span class="tally" title="Click to see verbatim quotes">4</span></div>
+</div>
+</div>
+</div>
+<div class="topic-group">
+<div class="sticky pink">
+<span class="text">File size &amp; format incompatibility</span>
+<span class="tally">7</span>
+</div>
+<div class="column-row">
+<div class="column">
+<div class="sticky blue">
+<span class="text">Chat-app file-size caps</span>
+<span class="tally">4</span>
+</div>
+<div class="sticky yellow" data-quotes="[{&quot;src&quot;: &quot;P1&quot;, &quot;text&quot;: &quot;discord shouldn&#x27;t be used in general lmfao but it probably kills quality&quot;}, {&quot;src&quot;: &quot;P2&quot;, &quot;text&quot;: &quot;discord has a file size limit&quot;}, {&quot;src&quot;: &quot;P4&quot;, &quot;text&quot;: &quot;it also sucks with the discord file limit so that&#x27;s why it&#x27;s mostly for images and small files&quot;}, {&quot;src&quot;: &quot;I9&quot;, &quot;text&quot;: &quot;超过五六个GB就会有问题 ... 如果是更大一些的文件的话，我会使用一些网盘软件，比如百度或者夸克之类的&quot;}]"><span class="text">Chat apps have file-size limits forcing fallback</span><span class="tally" title="Click to see verbatim quotes">4</span></div>
+</div>
+<div class="column">
+<div class="sticky blue">
+<span class="text">Format / version mismatch</span>
+<span class="tally">3</span>
+</div>
+<div class="sticky yellow" data-quotes="[{&quot;src&quot;: &quot;I1&quot;, &quot;text&quot;: &quot;When sending Word documents, the recipient sometimes sees garbled content because their Office version differs from mine. In that case I convert the file to PDF first&quot;}, {&quot;src&quot;: &quot;I2&quot;, &quot;text&quot;: &quot;Sometimes the file formatting gets lost after transfer. I once sent a file to a computer and the format was gone when it arrived&quot;}, {&quot;src&quot;: &quot;I15&quot;, &quot;text&quot;: &quot;Occasionally encounters garbled text/formatting issues&quot;}]"><span class="text">Word / Office documents garbled across versions</span><span class="tally" title="Click to see verbatim quotes">3</span></div>
+</div>
+</div>
+</div>
+<div class="topic-group">
+<div class="sticky pink">
+<span class="text">Account &amp; login overhead</span>
+<span class="tally">5</span>
+</div>
+<div class="column-row">
+<div class="column">
+<div class="sticky blue">
+<span class="text">Multi-account juggling</span>
+<span class="tally">5</span>
+</div>
+<div class="sticky yellow" data-quotes="[{&quot;src&quot;: &quot;I13&quot;, &quot;text&quot;: &quot;Having to switch accounts back and forth on both ends repeatedly&quot;}, {&quot;src&quot;: &quot;P4&quot;, &quot;text&quot;: &quot;I had to get rid of my old account to get away from my ex lol and I had to add my new account to the old server I used to use for storage&quot;}]"><span class="text">Account changes / multi-account juggling disrupts file access</span><span class="tally" title="Click to see verbatim quotes">2</span></div>
+<div class="sticky yellow" data-quotes="[{&quot;src&quot;: &quot;I9&quot;, &quot;text&quot;: &quot;自己传给自己的另一台设备的话，微信使用起来比较方便，只要登入账号&quot;}, {&quot;src&quot;: &quot;I10&quot;, &quot;text&quot;: &quot;然后两个设备都登着自己的微信，然后我再从电脑上获得传输助手里的文件&quot;}, {&quot;src&quot;: &quot;I5&quot;, &quot;text&quot;: &quot;WeChat was already open, so I just used it&quot;}]"><span class="text">Need every device logged in for transfer to work</span><span class="tally" title="Click to see verbatim quotes">3</span></div>
+</div>
+</div>
+</div>
+<div class="topic-group">
+<div class="sticky pink">
+<span class="text">Closed-ecosystem walls</span>
+<span class="tally">2</span>
+</div>
+<div class="column-row">
+<div class="column">
+<div class="sticky blue">
+<span class="text">Vendor / regional lock-in</span>
+<span class="tally">2</span>
+</div>
+<div class="sticky yellow" data-quotes="[{&quot;src&quot;: &quot;I8&quot;, &quot;text&quot;: &quot;OneDrive当时其实觉得挺好用 ... 但是这是只能在国外用的 ... Kindle 在国外的传输方式 ... 它没有国内的服务&quot;}, {&quot;src&quot;: &quot;I10&quot;, &quot;text&quot;: &quot;我没有好好利用苹果的生态系统吧，因为它应该是可以有一些别的方法可以传&quot;}]"><span class="text">Closed ecosystems / regional unavailability block transfer</span><span class="tally" title="Click to see verbatim quotes">2</span></div>
+</div>
+</div>
+</div>
+</div>
+</section>
+<section class="theme">
+<div class="sticky green">
+<span class="text">Wishes / Ideal</span>
+<span class="tally">23</span>
+</div>
+<div class="theme-body">
+<div class="topic-group">
+<div class="sticky pink">
+<span class="text">Specify destination at transfer time</span>
+<span class="tally">2</span>
+</div>
+<div class="column-row">
+<div class="column">
+<div class="sticky blue">
+<span class="text">Choose target before file arrives</span>
+<span class="tally">2</span>
+</div>
+<div class="sticky yellow" data-quotes="[{&quot;src&quot;: &quot;I10&quot;, &quot;text&quot;: &quot;它有可能在传的时候就确定它要被存到什么地方去吗？就如果这样会好一点&quot;}, {&quot;src&quot;: &quot;I11&quot;, &quot;text&quot;: &quot;Magic Wormhole 那种，但可视化，可以通过简单的拖动传输文件，可预览可传输文件的位置&quot;}]"><span class="text">Decide where the file lands while it is still in flight</span><span class="tally" title="Click to see verbatim quotes">2</span></div>
+</div>
+</div>
+</div>
+<div class="topic-group">
+<div class="sticky pink">
+<span class="text">No throttling on big files</span>
+<span class="tally">3</span>
+</div>
+<div class="column-row">
+<div class="column">
+<div class="sticky blue">
+<span class="text">Full-rate large-file transfer</span>
+<span class="tally">3</span>
+</div>
+<div class="sticky yellow" data-quotes="[{&quot;src&quot;: &quot;I9&quot;, &quot;text&quot;: &quot;首先的话，它在使用大文件下载的时候，别限速吧。我觉得这个很重要&quot;}, {&quot;src&quot;: &quot;I14&quot;, &quot;text&quot;: &quot;Confidential from third parties, large file support, no speed throttling&quot;}, {&quot;src&quot;: &quot;I4&quot;, &quot;text&quot;: &quot;For work-level transfers, I want speed and privacy&quot;}]"><span class="text">Don&#x27;t throttle large-file download / upload speed</span><span class="tally" title="Click to see verbatim quotes">3</span></div>
+</div>
+</div>
+</div>
+<div class="topic-group">
+<div class="sticky pink">
+<span class="text">Simple, minimal UX</span>
+<span class="tally">3</span>
+</div>
+<div class="column-row">
+<div class="column">
+<div class="sticky blue">
+<span class="text">Convenience-first design</span>
+<span class="tally">3</span>
+</div>
+<div class="sticky yellow" data-quotes="[{&quot;src&quot;: &quot;I9&quot;, &quot;text&quot;: &quot;尽可能的简洁。上传就是上传，下载就是下载。越简洁易懂越直观就越好&quot;}, {&quot;src&quot;: &quot;I2&quot;, &quot;text&quot;: &quot;Mostly convenience&quot;}, {&quot;src&quot;: &quot;I4&quot;, &quot;text&quot;: &quot;For everyday small files, convenience first, then stability. Speed matters less for small files&quot;}]"><span class="text">Simple, intuitive; convenience above all else</span><span class="tally" title="Click to see verbatim quotes">3</span></div>
+</div>
+</div>
+</div>
+<div class="topic-group">
+<div class="sticky pink">
+<span class="text">Cross-platform native</span>
+<span class="tally">2</span>
+</div>
+<div class="column-row">
+<div class="column">
+<div class="sticky blue">
+<span class="text">Universal transfer mechanism</span>
+<span class="tally">2</span>
+</div>
+<div class="sticky yellow" data-quotes="[{&quot;src&quot;: &quot;I5&quot;, &quot;text&quot;: &quot;And ideally, cross-platform without needing a third-party app&quot;}, {&quot;src&quot;: &quot;I8&quot;, &quot;text&quot;: &quot;OneDrive当时其实觉得挺好用 ... Google Drive, Google Photos 在Apple-Apple场景挺好用&quot;}]"><span class="text">AirDrop-equivalent that works across all platforms</span><span class="tally" title="Click to see verbatim quotes">2</span></div>
+</div>
+</div>
+</div>
+<div class="topic-group">
+<div class="sticky pink">
+<span class="text">Magic-Wormhole-style + GUI</span>
+<span class="tally">2</span>
+</div>
+<div class="column-row">
+<div class="column">
+<div class="sticky blue">
+<span class="text">Short code + visual interaction</span>
+<span class="tally">2</span>
+</div>
+<div class="sticky yellow" data-quotes="[{&quot;src&quot;: &quot;I11&quot;, &quot;text&quot;: &quot;Magic Wormhole 那种，但可视化，可以通过简单的拖动传输文件，可预览&quot;}, {&quot;src&quot;: &quot;I13&quot;, &quot;text&quot;: &quot;Drag something to a place, it auto-uploads and stays available for a while&quot;}]"><span class="text">Drag-drop + auto-upload short-code style</span><span class="tally" title="Click to see verbatim quotes">2</span></div>
+</div>
+</div>
+</div>
+<div class="topic-group">
+<div class="sticky pink">
+<span class="text">Reliability &amp; resume</span>
+<span class="tally">4</span>
+</div>
+<div class="column-row">
+<div class="column">
+<div class="sticky blue">
+<span class="text">Resilient transfer</span>
+<span class="tally">4</span>
+</div>
+<div class="sticky yellow" data-quotes="[{&quot;src&quot;: &quot;I1&quot;, &quot;text&quot;: &quot;Something cloud-based, I think. Having an intermediate relay means that if a transfer fails you can retry from the relay. It feels safer to have that backup&quot;}, {&quot;src&quot;: &quot;I3&quot;, &quot;text&quot;: &quot;Stability. Because I&#x27;ve had transfers fail, the most important thing is that it reliably gets through&quot;}]"><span class="text">Auto-resume / relay-based retry on failure</span><span class="tally" title="Click to see verbatim quotes">2</span></div>
+<div class="sticky yellow" data-quotes="[{&quot;src&quot;: &quot;I1&quot;, &quot;text&quot;: &quot;So reliability matters more than privacy for you (interviewer summarised, confirmed)&quot;}, {&quot;src&quot;: &quot;I3&quot;, &quot;text&quot;: &quot;Because I&#x27;ve had transfers fail, the most important thing is that it reliably gets through&quot;}]"><span class="text">Stability matters more than speed or privacy</span><span class="tally" title="Click to see verbatim quotes">2</span></div>
+</div>
+</div>
+</div>
+<div class="topic-group">
+<div class="sticky pink">
+<span class="text">Privacy &amp; confidentiality</span>
+<span class="tally">2</span>
+</div>
+<div class="column-row">
+<div class="column">
+<div class="sticky blue">
+<span class="text">Confidential transfer</span>
+<span class="tally">2</span>
+</div>
+<div class="sticky yellow" data-quotes="[{&quot;src&quot;: &quot;I14&quot;, &quot;text&quot;: &quot;Would prefer files not be uploaded to any third-party platform. No concrete incident, but the concern exists&quot;}, {&quot;src&quot;: &quot;I4&quot;, &quot;text&quot;: &quot;For truly private work — like enterprise or government-related projects — they typically have their own encrypted internal networks and protocols&quot;}]"><span class="text">Files should bypass third-party platforms</span><span class="tally" title="Click to see verbatim quotes">2</span></div>
+</div>
+</div>
+</div>
+<div class="topic-group">
+<div class="sticky pink">
+<span class="text">Better tool wanted</span>
+<span class="tally">5</span>
+</div>
+<div class="column-row">
+<div class="column">
+<div class="sticky blue">
+<span class="text">Generic wish for improvement</span>
+<span class="tally">5</span>
+</div>
+<div class="sticky yellow" data-quotes="[{&quot;src&quot;: &quot;P1&quot;, &quot;text&quot;: &quot;yes......pls&quot;}, {&quot;src&quot;: &quot;P2&quot;, &quot;text&quot;: &quot;sure&quot;}, {&quot;src&quot;: &quot;P4&quot;, &quot;text&quot;: &quot;Yes omg please I yearn for a good free system&quot;}, {&quot;src&quot;: &quot;I12&quot;, &quot;text&quot;: &quot;Something like Git&quot;}, {&quot;src&quot;: &quot;I15&quot;, &quot;text&quot;: &quot;Fast transfer speed&quot;}]"><span class="text">Just want a better, free system</span><span class="tally" title="Click to see verbatim quotes">5</span></div>
+</div>
+</div>
+</div>
+</div>
+</section>
+<section class="theme">
+<div class="sticky green">
+<span class="text">Behaviors / Defaults</span>
+<span class="tally">51</span>
+</div>
+<div class="theme-body">
+<div class="topic-group">
+<div class="sticky pink">
+<span class="text">WeChat / QQ as the default</span>
+<span class="tally">12</span>
+</div>
+<div class="column-row">
+<div class="column">
+<div class="sticky blue">
+<span class="text">Chat app as transfer tool</span>
+<span class="tally">12</span>
+</div>
+<div class="sticky yellow" data-quotes="[{&quot;src&quot;: &quot;I8&quot;, &quot;text&quot;: &quot;比如说我会用这种文件传输助手&quot;}, {&quot;src&quot;: &quot;I9&quot;, &quot;text&quot;: &quot;当时用的是微信，因为如果是自己传给自己的另一台设备的话，微信使用起来比较方便&quot;}, {&quot;src&quot;: &quot;I10&quot;, &quot;text&quot;: &quot;因为微信的文件传输助手，因为习惯了&quot;}, {&quot;src&quot;: &quot;I13&quot;, &quot;text&quot;: &quot;Small files: WeChat File Transfer Helper. Large files: WeChat — Tencent&#x27;s servers are fast&quot;}, {&quot;src&quot;: &quot;I5&quot;, &quot;text&quot;: &quot;I sent it to my phone via WeChat File Transfer Helper&quot;}, {&quot;src&quot;: &quot;I2&quot;, &quot;text&quot;: &quot;I made it on the tablet and sent it to my phone via WeChat File Transfer Helper&quot;}, {&quot;src&quot;: &quot;I3&quot;, &quot;text&quot;: &quot;Using WeChat File Transfer Helper. Someone sent it to me on WeChat first, so I just forwarded it from there to File Transfer Helper&quot;}]"><span class="text">WeChat FTH is the universal self-transfer default</span><span class="tally" title="Click to see verbatim quotes">7</span></div>
+<div class="sticky yellow" data-quotes="[{&quot;src&quot;: &quot;I1&quot;, &quot;text&quot;: &quot;QQ. Our association uses QQ uniformly, and files stored in QQ group storage don&#x27;t expire&quot;}, {&quot;src&quot;: &quot;I12&quot;, &quot;text&quot;: &quot;Small files: WeChat or QQ — direct and convenient. QQ files don&#x27;t expire easily&quot;}, {&quot;src&quot;: &quot;I14&quot;, &quot;text&quot;: &quot;Small files: WeChat or QQ, depending on which platform the contact is on&quot;}]"><span class="text">QQ used for groups / associations / school workflow</span><span class="tally" title="Click to see verbatim quotes">3</span></div>
+<div class="sticky yellow" data-quotes="[{&quot;src&quot;: &quot;I10&quot;, &quot;text&quot;: &quot;（用 AirDrop?）比较少。对，我比较多用微信&quot;}, {&quot;src&quot;: &quot;I5&quot;, &quot;text&quot;: &quot;Habit, I guess. WeChat was already open, so I just used it. I wasn&#x27;t thinking about AirDrop&quot;}]"><span class="text">Apple-only user still picks WeChat over AirDrop</span><span class="tally" title="Click to see verbatim quotes">2</span></div>
+</div>
+</div>
+</div>
+<div class="topic-group">
+<div class="sticky pink">
+<span class="text">Cloud as the large-file default</span>
+<span class="tally">7</span>
+</div>
+<div class="column-row">
+<div class="column">
+<div class="sticky blue">
+<span class="text">Western users → Google Drive</span>
+<span class="tally">3</span>
+</div>
+<div class="sticky yellow" data-quotes="[{&quot;src&quot;: &quot;P1&quot;, &quot;text&quot;: &quot;when sending things to myself google drive for big things and discord for inconsequential things&quot;}, {&quot;src&quot;: &quot;P2&quot;, &quot;text&quot;: &quot;Google Drive for the win&quot;}, {&quot;src&quot;: &quot;P4&quot;, &quot;text&quot;: &quot;for files that are too big to send over discord or files I want in good quality I have to use Google drive&quot;}]"><span class="text">Google Drive is the default for large self-transfer</span><span class="tally" title="Click to see verbatim quotes">3</span></div>
+</div>
+<div class="column">
+<div class="sticky blue">
+<span class="text">Chinese users → Baidu / Quark Netdisk</span>
+<span class="tally">4</span>
+</div>
+<div class="sticky yellow" data-quotes="[{&quot;src&quot;: &quot;I8&quot;, &quot;text&quot;: &quot;大文件的传输我一般用百度网盘&quot;}, {&quot;src&quot;: &quot;I9&quot;, &quot;text&quot;: &quot;如果是更大一些的文件的话，我会使用一些网盘软件，比如百度或者夸克之类的&quot;}, {&quot;src&quot;: &quot;I10&quot;, &quot;text&quot;: &quot;（失败后）可以用百度网盘之类的&quot;}, {&quot;src&quot;: &quot;I11&quot;, &quot;text&quot;: &quot;ssh连不上就要用网盘，一般用百度网盘，美国和国内的速度都还可以&quot;}]"><span class="text">Baidu / Quark Netdisk used for large files &amp; cross-border</span><span class="tally" title="Click to see verbatim quotes">4</span></div>
+</div>
+</div>
+</div>
+<div class="topic-group">
+<div class="sticky pink">
+<span class="text">Engineering / CLI tools</span>
+<span class="tally">3</span>
+</div>
+<div class="column-row">
+<div class="column">
+<div class="sticky blue">
+<span class="text">Power-user toolchain</span>
+<span class="tally">3</span>
+</div>
+<div class="sticky yellow" data-quotes="[{&quot;src&quot;: &quot;I8&quot;, &quot;text&quot;: &quot;如果是放在这个我个人电脑的服务器上，我直接用的是scp的 ... 我只知道SCP跟Rsync&quot;}, {&quot;src&quot;: &quot;I11&quot;, &quot;text&quot;: &quot;工具就是rsync，只要能ssh连上默认大文件就选它&quot;}, {&quot;src&quot;: &quot;I4&quot;, &quot;text&quot;: &quot;Termius. It integrates SSH remote connection, port forwarding, tunneling, and SFTP file transfer all in one&quot;}]"><span class="text">scp / rsync / Termius for server-side workflows</span><span class="tally" title="Click to see verbatim quotes">3</span></div>
+</div>
+</div>
+</div>
+<div class="topic-group">
+<div class="sticky pink">
+<span class="text">Workarounds &amp; hacks</span>
+<span class="tally">16</span>
+</div>
+<div class="column-row">
+<div class="column">
+<div class="sticky blue">
+<span class="text">Chat app as personal storage</span>
+<span class="tally">5</span>
+</div>
+<div class="sticky yellow" data-quotes="[{&quot;src&quot;: &quot;P4&quot;, &quot;text&quot;: &quot;I have a separate discord server just with myself in it and I use that to send non-consequential images mostly but I also use it to save links&quot;}, {&quot;src&quot;: &quot;I9&quot;, &quot;text&quot;: &quot;当时用的是微信，因为如果是自己传给自己的另一台设备的话&quot;}, {&quot;src&quot;: &quot;I10&quot;, &quot;text&quot;: &quot;把需要的文件放到传输助手里面，然后两个设备都登着自己的微信&quot;}, {&quot;src&quot;: &quot;I5&quot;, &quot;text&quot;: &quot;I sent it to my phone via WeChat File Transfer Helper&quot;}, {&quot;src&quot;: &quot;I13&quot;, &quot;text&quot;: &quot;Mac-to-Windows self-transfer via WeChat File Transfer Helper&quot;}]"><span class="text">Chat-app self-channel used as personal stash</span><span class="tally" title="Click to see verbatim quotes">5</span></div>
+</div>
+<div class="column">
+<div class="sticky blue">
+<span class="text">Sensitive content goes off-network</span>
+<span class="tally">5</span>
+</div>
+<div class="sticky yellow" data-quotes="[{&quot;src&quot;: &quot;P4&quot;, &quot;text&quot;: &quot;if it&#x27;s a sensitive document I would email ... I wouldn&#x27;t send my medical files over discord lmao&quot;}, {&quot;src&quot;: &quot;P1&quot;, &quot;text&quot;: &quot;i avoid sending identifying info through discord and keep it to stupid stuff like screenshots&quot;}, {&quot;src&quot;: &quot;I1&quot;, &quot;text&quot;: &quot;For sensitive files I just print them and hand them over physically. I wouldn&#x27;t transfer them online&quot;}, {&quot;src&quot;: &quot;I4&quot;, &quot;text&quot;: &quot;As a personal user, it&#x27;s fine as long as there&#x27;s nothing sensitive. Sensitive things I store locally&quot;}, {&quot;src&quot;: &quot;I5&quot;, &quot;text&quot;: &quot;Yes, so I don&#x27;t send anything sensitive&quot;}]"><span class="text">Sensitive files via email / printed / kept local only</span><span class="tally" title="Click to see verbatim quotes">5</span></div>
+</div>
+<div class="column">
+<div class="sticky blue">
+<span class="text">Physical media as middleman</span>
+<span class="tally">6</span>
+</div>
+<div class="sticky yellow" data-quotes="[{&quot;src&quot;: &quot;P1&quot;, &quot;text&quot;: &quot;i guess for cds i used a flash drive&quot;}, {&quot;src&quot;: &quot;P3&quot;, &quot;text&quot;: &quot;I directly plug in the device and manually transfer from one hard drive to another&quot;}, {&quot;src&quot;: &quot;I14&quot;, &quot;text&quot;: &quot;Large files: wired transfer (USB cable)&quot;}, {&quot;src&quot;: &quot;I15&quot;, &quot;text&quot;: &quot;Large files: USB drive — large storage capacity&quot;}]"><span class="text">USB drive / cable / HDD used to bridge devices</span><span class="tally" title="Click to see verbatim quotes">4</span></div>
+<div class="sticky yellow" data-quotes="[{&quot;src&quot;: &quot;P3&quot;, &quot;text&quot;: &quot;direct transfer has less download time, no size maximums, and the storage limits are bound to what space your device has&quot;}, {&quot;src&quot;: &quot;I14&quot;, &quot;text&quot;: &quot;Copy/drag file directly into chat window — straightforward. Transfer speed is slightly slow but generally acceptable&quot;}]"><span class="text">Direct device-to-device plug-in transfer preferred</span><span class="tally" title="Click to see verbatim quotes">2</span></div>
+</div>
+</div>
+</div>
+<div class="topic-group">
+<div class="sticky pink">
+<span class="text">Tool-choice driver</span>
+<span class="tally">8</span>
+</div>
+<div class="column-row">
+<div class="column">
+<div class="sticky blue">
+<span class="text">How users actually pick tools</span>
+<span class="tally">8</span>
+</div>
+<div class="sticky yellow" data-quotes="[{&quot;src&quot;: &quot;I9&quot;, &quot;text&quot;: &quot;没有特别多的纠结吧，因为文件本来就在微信上收到的，所以在微信上再发给自己&quot;}, {&quot;src&quot;: &quot;I10&quot;, &quot;text&quot;: &quot;因为微信的文件传输助手因为习惯了&quot;}, {&quot;src&quot;: &quot;I5&quot;, &quot;text&quot;: &quot;Habit, I guess. WeChat was already open, so I just used it&quot;}, {&quot;src&quot;: &quot;I2&quot;, &quot;text&quot;: &quot;Mostly convenience&quot;}, {&quot;src&quot;: &quot;I4&quot;, &quot;text&quot;: &quot;For everyday small files, convenience first&quot;}, {&quot;src&quot;: &quot;I12&quot;, &quot;text&quot;: &quot;QQ/WeChat are used out of laziness rather than deliberate choice&quot;}]"><span class="text">&#x27;Habit / already in use / convenience&#x27; drives choice</span><span class="tally" title="Click to see verbatim quotes">6</span></div>
+<div class="sticky yellow" data-quotes="[{&quot;src&quot;: &quot;I11&quot;, &quot;text&quot;: &quot;只要能ssh连上默认大文件就选它 ... ssh连不上就要用网盘&quot;}, {&quot;src&quot;: &quot;I4&quot;, &quot;text&quot;: &quot;Termius — it&#x27;s stable and fast (chosen on explicit technical criteria)&quot;}]"><span class="text">Hard rules (engineers): &#x27;if X works, use Y; else Z&#x27;</span><span class="tally" title="Click to see verbatim quotes">2</span></div>
+</div>
+</div>
+</div>
+<div class="topic-group">
+<div class="sticky pink">
+<span class="text">Cross-platform strategy</span>
+<span class="tally">5</span>
+</div>
+<div class="column-row">
+<div class="column">
+<div class="sticky blue">
+<span class="text">Strategies users adopt</span>
+<span class="tally">5</span>
+</div>
+<div class="sticky yellow" data-quotes="[{&quot;src&quot;: &quot;I10&quot;, &quot;text&quot;: &quot;对（都在苹果生态），是的。那就并不麻烦，你直接传就是了&quot;}, {&quot;src&quot;: &quot;I12&quot;, &quot;text&quot;: &quot;Has never attempted cross-platform transfer&quot;}]"><span class="text">Stay in one ecosystem to avoid the problem</span><span class="tally" title="Click to see verbatim quotes">2</span></div>
+<div class="sticky yellow" data-quotes="[{&quot;src&quot;: &quot;I4&quot;, &quot;text&quot;: &quot;Small files I just bridge through WeChat or a chat app&quot;}, {&quot;src&quot;: &quot;I8&quot;, &quot;text&quot;: &quot;（iPhone Numbers → Windows）就必须使用文件传输助手，然后先在这两台设备上登陆微信&quot;}, {&quot;src&quot;: &quot;I5&quot;, &quot;text&quot;: &quot;Not too bad, because of WeChat File Transfer Helper&quot;}]"><span class="text">Bridge between platforms via chat app</span><span class="tally" title="Click to see verbatim quotes">3</span></div>
+</div>
+</div>
+</div>
+</div>
+</section>
+<section class="theme">
+<div class="sticky green">
+<span class="text">Attitudes</span>
+<span class="tally">25</span>
+</div>
+<div class="theme-body">
+<div class="topic-group">
+<div class="sticky pink">
+<span class="text">Privacy resignation</span>
+<span class="tally">6</span>
+</div>
+<div class="column-row">
+<div class="column">
+<div class="sticky blue">
+<span class="text">Already given up</span>
+<span class="tally">6</span>
+</div>
+<div class="sticky yellow" data-quotes="[{&quot;src&quot;: &quot;P2&quot;, &quot;text&quot;: &quot;Everyone has my information so I accept that anything I have has the potential to be stolen. So I would love privacy, but I&#x27;ve admitted defeat&quot;}, {&quot;src&quot;: &quot;P4&quot;, &quot;text&quot;: &quot;I feel like at this point my information is all over the place so whatever I send out could be seen or stolen and I&#x27;ve accepted that fact lol&quot;}, {&quot;src&quot;: &quot;I13&quot;, &quot;text&quot;: &quot;Yes — but has given up caring. I&#x27;ve made peace with it&quot;}, {&quot;src&quot;: &quot;I9&quot;, &quot;text&quot;: &quot;倒是有想过，但是我不能不传文件吧，所以哪怕有这种担心，我也仍然不得不使用 ... 便利性压倒了这种担忧&quot;}]"><span class="text">&#x27;I&#x27;ve admitted defeat / made peace / it is what it is&#x27;</span><span class="tally" title="Click to see verbatim quotes">4</span></div>
+<div class="sticky yellow" data-quotes="[{&quot;src&quot;: &quot;P1&quot;, &quot;text&quot;: &quot;google is evil ... i would like to not have to give everything to the evil corporation&quot;}, {&quot;src&quot;: &quot;P4&quot;, &quot;text&quot;: &quot;I would like my shit not to be stolen but it is what it is ig&quot;}]"><span class="text">Distrust big platforms (&#x27;Google is evil&#x27; etc.)</span><span class="tally" title="Click to see verbatim quotes">2</span></div>
+</div>
+</div>
+</div>
+<div class="topic-group">
+<div class="sticky pink">
+<span class="text">Privacy not on radar</span>
+<span class="tally">8</span>
+</div>
+<div class="column-row">
+<div class="column">
+<div class="sticky blue">
+<span class="text">Hasn&#x27;t thought about it</span>
+<span class="tally">8</span>
+</div>
+<div class="sticky yellow" data-quotes="[{&quot;src&quot;: &quot;I10&quot;, &quot;text&quot;: &quot;我没有考虑过这件事情&quot;}, {&quot;src&quot;: &quot;I1&quot;, &quot;text&quot;: &quot;Not particularly — the files I transfer aren&#x27;t sensitive to me personally&quot;}, {&quot;src&quot;: &quot;I2&quot;, &quot;text&quot;: &quot;Not really — I mostly transfer coursework&quot;}, {&quot;src&quot;: &quot;I3&quot;, &quot;text&quot;: &quot;No, I don&#x27;t transfer anything sensitive&quot;}, {&quot;src&quot;: &quot;I5&quot;, &quot;text&quot;: &quot;Yes, so I don&#x27;t send anything sensitive (≈ self-managed by avoidance)&quot;}, {&quot;src&quot;: &quot;I12&quot;, &quot;text&quot;: &quot;Under the internet, privacy isn&#x27;t really that private anyway&quot;}, {&quot;src&quot;: &quot;I11&quot;, &quot;text&quot;: &quot;没有&quot;}, {&quot;src&quot;: &quot;I15&quot;, &quot;text&quot;: &quot;No worry&quot;}]"><span class="text">No concern — &#x27;files aren&#x27;t sensitive&#x27; / &#x27;never thought about it&#x27;</span><span class="tally" title="Click to see verbatim quotes">8</span></div>
+</div>
+</div>
+</div>
+<div class="topic-group">
+<div class="sticky pink">
+<span class="text">Active privacy effort</span>
+<span class="tally">6</span>
+</div>
+<div class="column-row">
+<div class="column">
+<div class="sticky blue">
+<span class="text">Selective handling by sensitivity</span>
+<span class="tally">6</span>
+</div>
+<div class="sticky yellow" data-quotes="[{&quot;src&quot;: &quot;P4&quot;, &quot;text&quot;: &quot;I try to use more secure methods for sensitive stuff. Like I wouldn&#x27;t send my medical files over discord&quot;}, {&quot;src&quot;: &quot;P1&quot;, &quot;text&quot;: &quot;i avoid sending identifying info through discord and keep it to stupid stuff like screenshots&quot;}, {&quot;src&quot;: &quot;I1&quot;, &quot;text&quot;: &quot;For sensitive files I just print them and hand them over physically&quot;}, {&quot;src&quot;: &quot;I4&quot;, &quot;text&quot;: &quot;Sensitive things I store locally&quot;}, {&quot;src&quot;: &quot;I5&quot;, &quot;text&quot;: &quot;So I don&#x27;t send anything sensitive&quot;}, {&quot;src&quot;: &quot;I14&quot;, &quot;text&quot;: &quot;Would prefer files not be uploaded to any third-party platform&quot;}]"><span class="text">Sensitive content gets separate, more-secure channel</span><span class="tally" title="Click to see verbatim quotes">6</span></div>
+</div>
+</div>
+</div>
+<div class="topic-group">
+<div class="sticky pink">
+<span class="text">Reaction to failure</span>
+<span class="tally">5</span>
+</div>
+<div class="column-row">
+<div class="column">
+<div class="sticky blue">
+<span class="text">Resigned but annoyed</span>
+<span class="tally">5</span>
+</div>
+<div class="sticky yellow" data-quotes="[{&quot;src&quot;: &quot;P4&quot;, &quot;text&quot;: &quot;If something happens I just try again until it works. It&#x27;s kinda annoying but what can you do. I&#x27;m at the whim of the shinny box with bright lights&quot;}, {&quot;src&quot;: &quot;P1&quot;, &quot;text&quot;: &quot;i think mostly failure only happens when i have spotty wifi so im kinda prepared for it to be slow/not work and just try again later&quot;}, {&quot;src&quot;: &quot;I3&quot;, &quot;text&quot;: &quot;I had to manually click &#x27;Resend&#x27; — it doesn&#x27;t resume automatically&quot;}]"><span class="text">Just try again until it works (&#x27;what can you do&#x27;)</span><span class="tally" title="Click to see verbatim quotes">3</span></div>
+<div class="sticky yellow" data-quotes="[{&quot;src&quot;: &quot;P2&quot;, &quot;text&quot;: &quot;just annoyance mostly, but because Google Drive is always there, it doesn&#x27;t usually infuriate me&quot;}, {&quot;src&quot;: &quot;P4&quot;, &quot;text&quot;: &quot;It&#x27;s kinda annoying but what can you do&quot;}]"><span class="text">Annoying but tolerable — doesn&#x27;t infuriate</span><span class="tally" title="Click to see verbatim quotes">2</span></div>
+</div>
+</div>
+</div>
+</div>
+</section>
+<section class="theme">
+<div class="sticky green">
+<span class="text">Normalized Friction</span>
+<span class="tally">20</span>
+</div>
+<div class="theme-body">
+<div class="topic-group">
+<div class="sticky pink">
+<span class="text">Manual retry tolerated</span>
+<span class="tally">3</span>
+</div>
+<div class="column-row">
+<div class="column">
+<div class="sticky blue">
+<span class="text">No auto-resume accepted</span>
+<span class="tally">3</span>
+</div>
+<div class="sticky yellow" data-quotes="[{&quot;src&quot;: &quot;I3&quot;, &quot;text&quot;: &quot;After waking the laptop, I had to manually click &#x27;Resend&#x27; — it doesn&#x27;t resume automatically&quot;}, {&quot;src&quot;: &quot;I11&quot;, &quot;text&quot;: &quot;rsync可能需要多次重传，我已经接受了&quot;}, {&quot;src&quot;: &quot;P1&quot;, &quot;text&quot;: &quot;kinda prepared for it to be slow/not work and just try again later&quot;}]"><span class="text">Manual retry / restart accepted after every interrupt</span><span class="tally" title="Click to see verbatim quotes">3</span></div>
+</div>
+</div>
+</div>
+<div class="topic-group">
+<div class="sticky pink">
+<span class="text">Cross-platform pain accepted</span>
+<span class="tally">2</span>
+</div>
+<div class="column-row">
+<div class="column">
+<div class="sticky blue">
+<span class="text">Multi-step detour tolerated</span>
+<span class="tally">2</span>
+</div>
+<div class="sticky yellow" data-quotes="[{&quot;src&quot;: &quot;I8&quot;, &quot;text&quot;: &quot;从手机的然后到电脑的这两个系统之间会特别麻烦因为他们不在同一个平台&quot;}, {&quot;src&quot;: &quot;I13&quot;, &quot;text&quot;: &quot;Having to log in on multiple devices; too many steps in the workflow&quot;}]"><span class="text">Cross-platform multi-step workflow accepted as inevitable</span><span class="tally" title="Click to see verbatim quotes">2</span></div>
+</div>
+</div>
+</div>
+<div class="topic-group">
+<div class="sticky pink">
+<span class="text">Speed throttling tolerated</span>
+<span class="tally">2</span>
+</div>
+<div class="column-row">
+<div class="column">
+<div class="sticky blue">
+<span class="text">Cloud caps accepted</span>
+<span class="tally">2</span>
+</div>
+<div class="sticky yellow" data-quotes="[{&quot;src&quot;: &quot;I9&quot;, &quot;text&quot;: &quot;那我知道我受这些问题的困扰但仍然在使用它们这就算已经接受了吧&quot;}, {&quot;src&quot;: &quot;I12&quot;, &quot;text&quot;: &quot;Slow transfer speeds (accepted as normalized friction)&quot;}]"><span class="text">Cloud / netdisk speed throttling accepted as &#x27;normal&#x27;</span><span class="tally" title="Click to see verbatim quotes">2</span></div>
+</div>
+</div>
+</div>
+<div class="topic-group">
+<div class="sticky pink">
+<span class="text">Storage caps tolerated</span>
+<span class="tally">2</span>
+</div>
+<div class="column-row">
+<div class="column">
+<div class="sticky blue">
+<span class="text">Free-tier limits as fact of life</span>
+<span class="tally">2</span>
+</div>
+<div class="sticky yellow" data-quotes="[{&quot;src&quot;: &quot;P1&quot;, &quot;text&quot;: &quot;the only thing is running out of storage with google drive i guess&quot;}, {&quot;src&quot;: &quot;P4&quot;, &quot;text&quot;: &quot;It&#x27;s mostly just the running out of storage&quot;}]"><span class="text">Running out of cloud storage accepted as default state</span><span class="tally" title="Click to see verbatim quotes">2</span></div>
+</div>
+</div>
+</div>
+<div class="topic-group">
+<div class="sticky pink">
+<span class="text">Format / compatibility issues accepted</span>
+<span class="tally">5</span>
+</div>
+<div class="column-row">
+<div class="column">
+<div class="sticky blue">
+<span class="text">Format quirks accepted</span>
+<span class="tally">5</span>
+</div>
+<div class="sticky yellow" data-quotes="[{&quot;src&quot;: &quot;I9&quot;, &quot;text&quot;: &quot;JFIF格式 ... 只要我改一下文件的后缀名，它就可以被正常识别了&quot;}, {&quot;src&quot;: &quot;I1&quot;, &quot;text&quot;: &quot;I convert the file to PDF first using an online tool&quot;}, {&quot;src&quot;: &quot;I2&quot;, &quot;text&quot;: &quot;Sometimes the file formatting gets lost after transfer&quot;}, {&quot;src&quot;: &quot;I15&quot;, &quot;text&quot;: &quot;Occasionally encounters garbled text/formatting issues&quot;}, {&quot;src&quot;: &quot;P1&quot;, &quot;text&quot;: &quot;discord shouldn&#x27;t be used in general lmfao but it probably kills quality&quot;}]"><span class="text">Format / encoding incompatibilities accepted with workaround</span><span class="tally" title="Click to see verbatim quotes">5</span></div>
+</div>
+</div>
+</div>
+<div class="topic-group">
+<div class="sticky pink">
+<span class="text">Save-As tax accepted</span>
+<span class="tally">2</span>
+</div>
+<div class="column-row">
+<div class="column">
+<div class="sticky blue">
+<span class="text">WeChat file path</span>
+<span class="tally">2</span>
+</div>
+<div class="sticky yellow" data-quotes="[{&quot;src&quot;: &quot;I9&quot;, &quot;text&quot;: &quot;微信那个必须要点一下另存为，否则它在奇怪的地方&quot;}, {&quot;src&quot;: &quot;I10&quot;, &quot;text&quot;: &quot;（默认接受要先传过去，然后再一遍一遍地点另存为）嗯，可以算是吧&quot;}]"><span class="text">Save-As after every WeChat download accepted as normal</span><span class="tally" title="Click to see verbatim quotes">2</span></div>
+</div>
+</div>
+</div>
+<div class="topic-group">
+<div class="sticky pink">
+<span class="text">Tool discovery gap</span>
+<span class="tally">4</span>
+</div>
+<div class="column-row">
+<div class="column">
+<div class="sticky blue">
+<span class="text">Don&#x27;t know better tools exist</span>
+<span class="tally">4</span>
+</div>
+<div class="sticky yellow" data-quotes="[{&quot;src&quot;: &quot;I2&quot;, &quot;text&quot;: &quot;OPPO devices of the same brand often have a built-in cross-device transfer tool — I didn&#x27;t know about that feature&quot;}, {&quot;src&quot;: &quot;I10&quot;, &quot;text&quot;: &quot;我没有好好利用苹果的生态系统吧，因为它应该是可以有一些别的方法可以传&quot;}, {&quot;src&quot;: &quot;I8&quot;, &quot;text&quot;: &quot;你说的什么wormhole别的命令行工具我不知道&quot;}, {&quot;src&quot;: &quot;I9&quot;, &quot;text&quot;: &quot;（命令行传输工具）没有使用过&quot;}]"><span class="text">Users don&#x27;t know about better / native tools that exist</span><span class="tally" title="Click to see verbatim quotes">4</span></div>
+</div>
+</div>
+</div>
+</div>
+</section>
+</div>
+
+<div id="quote-modal" class="modal" role="dialog" aria-modal="true" aria-labelledby="quote-modal-title">
+  <div class="modal-content">
+    <button id="quote-modal-close" class="modal-close" aria-label="Close">×</button>
+    <div class="modal-headline">Statement</div>
+    <h2 id="quote-modal-title" class="modal-title"></h2>
+    <div id="quote-modal-meta" class="modal-meta"></div>
+    <div id="quote-modal-list" class="quote-list"></div>
+  </div>
+</div>
+<script>
+(function () {
+  const COLORS = {
+    yellow: { light: "#FFF2B3", base: "#FFE680" },
+    blue:   { light: "#C9E4F8", base: "#A8D5F5" },
+    pink:   { light: "#FCD4DF", base: "#F9B5C8" },
+    green:  { light: "#CAEACA", base: "#A8E0A8" }
+  };
+
+  function makeStickySVG(color, uid) {
+    const c = COLORS[color];
+    return (
+      '<svg class="bg" xmlns="http://www.w3.org/2000/svg"' +
+      ' viewBox="0 0 240 240" preserveAspectRatio="xMidYMid meet">' +
+        '<defs>' +
+          '<linearGradient id="g' + uid + '" x1="0" y1="0" x2="1" y2="1">' +
+            '<stop offset="0%" stop-color="' + c.light + '"/>' +
+            '<stop offset="100%" stop-color="' + c.base + '"/>' +
+          '</linearGradient>' +
+          '<filter id="f' + uid + '" x="-20%" y="-20%" width="140%" height="140%">' +
+            '<feGaussianBlur in="SourceAlpha" stdDeviation="3"/>' +
+            '<feOffset dx="3" dy="5"/>' +
+            '<feComponentTransfer><feFuncA type="linear" slope="0.22"/></feComponentTransfer>' +
+            '<feMerge><feMergeNode/><feMergeNode in="SourceGraphic"/></feMerge>' +
+          '</filter>' +
+        '</defs>' +
+        '<g filter="url(#f' + uid + ')">' +
+          '<rect x="20" y="20" width="200" height="200"' +
+                ' fill="url(#g' + uid + ')"' +
+                ' stroke="rgba(0,0,0,0.06)" stroke-width="1"/>' +
+          '<line x1="40" y1="60"  x2="200" y2="60"  stroke="rgba(0,0,0,0.025)" stroke-width="0.7"/>' +
+          '<line x1="40" y1="95"  x2="200" y2="95"  stroke="rgba(0,0,0,0.025)" stroke-width="0.7"/>' +
+          '<line x1="40" y1="130" x2="200" y2="130" stroke="rgba(0,0,0,0.025)" stroke-width="0.7"/>' +
+          '<line x1="40" y1="165" x2="200" y2="165" stroke="rgba(0,0,0,0.025)" stroke-width="0.7"/>' +
+        '</g>' +
+      '</svg>'
+    );
+  }
+
+  const COLOR_KEYS = ["yellow", "blue", "pink", "green"];
+
+  document.querySelectorAll(".sticky").forEach(function (el, i) {
+    var color = COLOR_KEYS.find(function (c) { return el.classList.contains(c); });
+    if (!color) return;
+
+    var uid = i.toString(36) + "_" + Math.random().toString(36).slice(2, 6);
+    el.insertAdjacentHTML("afterbegin", makeStickySVG(color, uid));
+
+    // Per-sticky random rotation — wider range so each one is visibly different.
+    var range = (color === "green") ? 3.5
+              : (color === "pink")  ? 4.5
+              : (color === "blue")  ? 5.5
+              : 6.5;
+    var rot = (Math.random() * 2 * range) - range;
+
+    // Small per-sticky translation jitter ("hand-placed" feel).
+    var dx = (Math.random() * 8) - 4;   // ±4px
+    var dy = (Math.random() * 8) - 4;   // ±4px
+
+    el.style.transform =
+      "translate(" + dx.toFixed(1) + "px, " + dy.toFixed(1) + "px) " +
+      "rotate(" + rot.toFixed(2) + "deg)";
+  });
+
+  // ---- Click-to-show verbatim quotes on yellow tally badges ----
+  var modal       = document.getElementById("quote-modal");
+  var modalTitle  = document.getElementById("quote-modal-title");
+  var modalList   = document.getElementById("quote-modal-list");
+  var modalMeta   = document.getElementById("quote-modal-meta");
+
+  function openModal(noteEl) {
+    var raw = noteEl.getAttribute("data-quotes");
+    if (!raw) return;
+    var quotes;
+    try { quotes = JSON.parse(raw); } catch (e) { return; }
+    var noteText = noteEl.querySelector(".text").textContent;
+    modalTitle.textContent = noteText;
+    modalMeta.textContent  = "Supported by " + quotes.length + " interviewee" +
+                              (quotes.length === 1 ? "" : "s");
+    modalList.innerHTML = "";
+    quotes.forEach(function (q) {
+      var item = document.createElement("div");
+      item.className = "quote-item";
+      var src = document.createElement("div");
+      src.className = "src";
+      src.textContent = q.src;
+      var quote = document.createElement("div");
+      quote.className = "quote";
+      quote.textContent = "\u201c" + q.text + "\u201d";
+      item.appendChild(src);
+      item.appendChild(quote);
+      modalList.appendChild(item);
+    });
+    modal.classList.add("open");
+  }
+
+  function closeModal() { modal.classList.remove("open"); }
+
+  document.querySelectorAll(".sticky.yellow .tally").forEach(function (badge) {
+    badge.addEventListener("click", function (e) {
+      e.stopPropagation();
+      openModal(badge.closest(".sticky"));
+    });
+  });
+  document.getElementById("quote-modal-close").addEventListener("click", closeModal);
+  modal.addEventListener("click", function (e) {
+    if (e.target === modal) closeModal();
+  });
+  document.addEventListener("keydown", function (e) {
+    if (e.key === "Escape") closeModal();
+  });
+})();
+</script>
+</body></html>
